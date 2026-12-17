@@ -4,6 +4,7 @@ require('dotenv').config();
 var offlinePubQueue = [];
 var amqpConn = null;
 var channel = null;
+var reconnectTimer = null;
 
 module.exports = {
   setupConnection,
@@ -13,13 +14,13 @@ module.exports = {
 
 function setupConnection() {
   console.log("Startup AMQPConnection");
-  amqpConnection = 'amqp://' + process.env.RABBIT_MQ_USERNAME +':'+process.env.RABBIT_MQ_PASSWORD +'@'+process.env.RABBIT_MQ_HOST;
+  amqpConnection = 'amqp://' + process.env.RABBIT_MQ_USERNAME + ':' + process.env.RABBIT_MQ_PASSWORD + '@' + process.env.RABBIT_MQ_HOST;
   amqp.connect(amqpConnection, function (err, conn) {
   
     if (err) {
       console.error("[AMQP]", err.message);
       console.log("[AMQP] retrying");
-      return setTimeout(setupConnection, 1000);
+      return scheduleConnection();
     }
     conn.on("error", function(err) {
       console.log("[AMQP] error happened: ", err);
@@ -29,13 +30,22 @@ function setupConnection() {
     });
     conn.on("close", function() {
       console.error("[AMQP] reconnecting");
-      return setTimeout(setupConnection, 1000);
+      channel = null;
+      return scheduleConnection();
     });
     console.log("[AMQP] connected");
     amqpConn = conn;
     whenConnected();
   });
   
+}
+
+function scheduleConnection() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(function() {
+    reconnectTimer = null;
+    setupConnection();
+  }, 1000);
 }
 
 function whenConnected() {
@@ -51,7 +61,11 @@ function startPublisher() {
     });
 
     ch.on("close", function() {
-      console.log("[AMQP] channel closed")
+      console.log("[AMQP] channel closed");
+      if (channel === ch) {
+        channel = null;
+        setTimeout(startPublisher, 1000);
+      }
     });
 
     ch.prefetch(10);
@@ -74,7 +88,8 @@ function startPublisher() {
 
 function publish(data) {
   try {
-    channel.publish(process.env.RABBIT_MQ_EXCHANGE,
+    var activeChannel = channel;
+    activeChannel.publish(process.env.RABBIT_MQ_EXCHANGE,
                       '', 
                       Buffer.from(JSON.stringify(data)), 
                       { persistent: true },
@@ -82,7 +97,7 @@ function publish(data) {
       if(err) {
         console.error("Could not publish put on local stack", err);
         offlinePubQueue.push(data);
-        channel.connection.close();
+        activeChannel.connection.close();
       } else {
         //console.log("Message correctly stored on the AMQP");
       }
@@ -104,37 +119,68 @@ function closeOnErr(err) {
 
 function consume(exchangeName, queueName, consumeMethod) {
   try {
-    channel.assertQueue(queueName, {durable: true}, function(err, data) {
-      channel.bindQueue(queueName, exchangeName, '');
-    });
-    channel.on("close", function() {
-      console.log("Channel was closed");
-      setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
-    });
-    channel.on("close", function() {
+    var activeChannel = channel;
+    if (!activeChannel) {
+      throw new Error("Channel is not configured yet");
+    }
+
+    activeChannel.once("close", function() {
       console.log("Channel was closed");
       setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
     });
 
-    console.log("Channel has been configred exchangeName: %s, queueName: %s", exchangeName, queueName);
-    channel.consume(queueName, function(msg) {
-        //Call the callback function to the user
-        consumeMethod(msg.content.toString(), function(processed) {
-            try{
-                if(processed) {
-                    console.log("Message got processed, we can ack");
-                    channel.ack(msg);
+    console.log("Channel has been configured exchangeName: %s, queueName: %s", exchangeName, queueName);
+    activeChannel.assertQueue(queueName, {durable: true}, function(err) {
+      if (err) {
+        console.error("[AMQP] could not assert queue", err.message);
+        setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
+        return;
+      }
+
+      activeChannel.bindQueue(queueName, exchangeName, '', {}, function(bindErr) {
+        if (bindErr) {
+          console.error("[AMQP] could not bind queue", bindErr.message);
+          setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
+          return;
+        }
+
+        activeChannel.consume(queueName, function(msg) {
+          if (!msg) return;
+
+          //Call the callback function to the user
+          try {
+            consumeMethod(msg.content.toString(), function(processed) {
+              try {
+                if (processed) {
+                  console.log("Message got processed, we can ack");
+                  activeChannel.ack(msg);
                 } else {
-                    console.log("Don't do anything I guess, message should remain where it is");
+                  console.log("Message could not be processed, requeueing");
+                  activeChannel.nack(msg, false, true);
                 }
-            } catch(e) {
-                console.log("Exception when consuming data");
+              } catch(e) {
+                console.error("[AMQP] exception when acknowledging message", e.message);
+              }
+            });
+          } catch(e) {
+            console.error("[AMQP] exception when consuming data", e.message);
+            try {
+              activeChannel.nack(msg, false, true);
+            } catch(nackError) {
+              console.error("[AMQP] exception when requeueing message", nackError.message);
             }
-        })
-    }, {noAck: false});
+          }
+        }, {noAck: false}, function(consumeErr) {
+          if (consumeErr) {
+            console.error("[AMQP] could not start consuming", consumeErr.message);
+            setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
+          }
+        });
+      });
+    });
   } 
   catch(e) {
-      console.log("Channel is not configured yet");
+      console.log("Channel is not configured yet:", e.message);
       setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
   }
 }

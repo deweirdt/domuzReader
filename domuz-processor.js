@@ -23,7 +23,15 @@ influx.getDatabaseNames()
     });
 
 function processMsg(msg, confirm) {
-    var message = JSON.parse(msg);
+    var message;
+    try {
+        message = JSON.parse(msg);
+    } catch (err) {
+        console.error("Could not parse AMQP message", err.message);
+        confirm(false);
+        return;
+    }
+
     console.log("Received message: %j", message);
     //storePumpState(message);
     var promiseList = [];
@@ -41,6 +49,9 @@ function processMsg(msg, confirm) {
     Promise.all(promiseList).then((values) => {
         console.log("All done");
         confirm(true);
+    }).catch((err) => {
+        console.error("Could not process AMQP message", err.message);
+        confirm(false);
     });
 }
 
@@ -70,7 +81,7 @@ function storeHeatCtrls(domuz, heatCtrl) {
             stored();
         }).catch((err) => {
             console.log("Error while writingPoints: ", err.message);
-            reject();
+            reject(err);
         });  
     });
 }
@@ -100,7 +111,7 @@ function storeRoomTemp(domuz, room) {
             stored();
         }).catch((err) => {
             console.log("Error while writingPoints: ", err.message);
-            reject();
+            reject(err);
         });  
     });
 }
