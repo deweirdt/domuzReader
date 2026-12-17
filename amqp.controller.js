@@ -102,6 +102,15 @@ function startPublisher() {
 function publish(data) {
   try {
     var activeChannel = channel;
+    if (!activeChannel) {
+      offlinePubQueue.push(data);
+      logger.warn("AMQP channel is not ready; queued message", {
+        exchange: process.env.RABBIT_MQ_EXCHANGE,
+        queuedMessages: offlinePubQueue.length
+      });
+      return;
+    }
+
     activeChannel.publish(process.env.RABBIT_MQ_EXCHANGE,
                       '', 
                       Buffer.from(JSON.stringify(data)), 

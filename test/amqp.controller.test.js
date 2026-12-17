@@ -14,6 +14,10 @@ function createChannel() {
         channel.handler = handler;
         callback(null);
     };
+    channel.publish = (_exchange, _key, _content, _options, callback) => {
+        channel.publishedCount = (channel.publishedCount || 0) + 1;
+        callback(null);
+    };
     channel.ack = () => {};
     channel.nack = () => {};
     channel.connection = { close() {} };
@@ -98,4 +102,14 @@ test('re-registers the consumer after a channel closes', async () => {
     await new Promise(resolve => setTimeout(resolve, 1100));
 
     assert.equal(typeof secondChannel.handler, 'function');
+});
+
+test('queues messages when the channel is not ready', () => {
+    const channel = createChannel();
+    const controller = loadController(channel);
+
+    controller.publish({ name: 'Boven' });
+
+    controller.setupConnection();
+    assert.equal(channel.publishedCount, 1);
 });
