@@ -113,3 +113,14 @@ test('queues messages when the channel is not ready', () => {
     controller.setupConnection();
     assert.equal(channel.publishedCount, 1);
 });
+
+test('retries consumption when the channel is not ready', async () => {
+    const channel = createChannel();
+    const controller = loadController(channel);
+
+    controller.consume('test.exchange', 'test.queue', () => {});
+    controller.setupConnection();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+
+    assert.equal(typeof channel.handler, 'function');
+});

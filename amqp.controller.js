@@ -8,6 +8,7 @@ var amqpConn = null;
 var channel = null;
 var reconnectTimer = null;
 var amqpConnection = null;
+var channelUnavailableSince = null;
 
 module.exports = {
   setupConnection,
@@ -83,6 +84,7 @@ function startPublisher() {
       }
 
       channel = ch;
+      channelUnavailableSince = null;
       logger.info("AMQP channel ready", {
         exchange: process.env.RABBIT_MQ_EXCHANGE,
         queuedMessages: offlinePubQueue.length
@@ -149,7 +151,30 @@ function consume(exchangeName, queueName, consumeMethod) {
   try {
     var activeChannel = channel;
     if (!activeChannel) {
-      throw new Error("Channel is not configured yet");
+      if (channelUnavailableSince === null) {
+        channelUnavailableSince = Date.now();
+      }
+
+      logger.debug("AMQP channel is not configured; retrying consumer", {
+        exchange: exchangeName,
+        queue: queueName
+      });
+
+      if (Date.now() - channelUnavailableSince >= 60000) {
+        logger.warnThrottled(
+          'channel-unavailable',
+          "AMQP channel has remained unavailable",
+          {
+            exchange: exchangeName,
+            queue: queueName,
+            unavailableForMs: Date.now() - channelUnavailableSince
+          },
+          60000
+        );
+      }
+
+      setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
+      return;
     }
 
     activeChannel.once("close", function() {
@@ -238,16 +263,11 @@ function consume(exchangeName, queueName, consumeMethod) {
     });
   } 
   catch(e) {
-      logger.warnThrottled(
-        'channel-not-configured',
-        "AMQP channel is not configured; retrying consumer",
-        {
-          exchange: exchangeName,
-          queue: queueName,
-          error: e
-        },
-        60000
-      );
+      logger.error("Could not configure AMQP consumer", {
+        exchange: exchangeName,
+        queue: queueName,
+        error: e
+      });
       setTimeout(consume, 1000, exchangeName, queueName, consumeMethod);
   }
 }
