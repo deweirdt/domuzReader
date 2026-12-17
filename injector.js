@@ -2,13 +2,13 @@ require('dotenv').config()
 const amqp = require('./amqp.controller');
 const xml2js = require('xml2js');
 const domuzDevices = require('./domuz-lookup.json');
+const createLogger = require('./logger');
+const logger = createLogger('injector');
 
 
 const http = require('http');
-const { read } = require('fs');
-const { start } = require('repl');
 
-parser = new xml2js.Parser( {
+const parser = new xml2js.Parser( {
     normalizeTags: true,
     normalize: true,
 });
@@ -16,15 +16,19 @@ parser = new xml2js.Parser( {
 
 
 function startReadout() {
-    console.log("Starting readout");
+    logger.info("Starting device readout", {
+        deviceCount: domuzDevices.length
+    });
     domuzDevices.forEach( (domuzDevice) => {
       readoutDevice(domuzDevice);
     });
-    console.log("Done reading");
 }
 
 function readoutDevice(domuzDevice) {
-    console.log("Reading data from: ", domuzDevice.alias);
+    logger.debug("Reading device data", {
+        device: domuzDevice.alias,
+        ip: domuzDevice.ip
+    });
 
     const options = {
         //...
@@ -33,38 +37,77 @@ function readoutDevice(domuzDevice) {
         timeout: 3000,
     };  
 
-    var req = http.get(options, (resp) => {
+    const req = http.get(options, (resp) => {
         let packet = '';
+
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+            logger.warn("Device returned an unsuccessful HTTP status", {
+                device: domuzDevice.alias,
+                ip: domuzDevice.ip,
+                statusCode: resp.statusCode
+            });
+            resp.resume();
+            return;
+        }
+
+        resp.setEncoding('utf8');
     
         resp.on('data', (chunk) => {
-            //console.log("Received part of the data");
             packet += chunk;
         });
     
         resp.on('end', () => {
-            //console.log("Got data for: " + domuzDevice.alias + " data: ", packet);
             try {
                 parser.parseString(packet, function(err, result) {
                     if(err) {
-                        console.log("Problem in parsing: ", err);
+                        logger.error("Could not parse device XML", {
+                            device: domuzDevice.alias,
+                            error: err
+                        });
 
                     } else {
-                        domuzData = parseData(result);
-                        console.log("Result is received for: ", domuzDevice.alias);
-                        amqp.publish(domuzData);
+                        const domuzData = parseData(result);
+                        if (domuzData) {
+                            logger.debug("Device data parsed", {
+                                device: domuzDevice.alias
+                            });
+                            amqp.publish(domuzData);
+                        }
                     }
                     packet = '';
                 });
             } catch(err) {
-                console.log("Issue with parsing data: ", err);
+                logger.error("Could not process device response", {
+                    device: domuzDevice.alias,
+                    error: err
+                });
                 packet = '';
             }
         
+        }).on('error', (err) => {
+            logger.error("Could not read device response", {
+                device: domuzDevice.alias,
+                ip: domuzDevice.ip,
+                error: err
+            });
         });
       }).on("error", (err) => {
-        // No idea why I'm having this expection here, just hide it :)
-        //console.log("Error: ", err.message);
-      })
+        logger.error("Could not request device data", {
+            device: domuzDevice.alias,
+            ip: domuzDevice.ip,
+            error: err
+        });
+      });
+
+    req.setTimeout(options.timeout, () => {
+        const error = new Error("Request timed out");
+        logger.warn("Device request timed out", {
+            device: domuzDevice.alias,
+            ip: domuzDevice.ip,
+            timeoutMs: options.timeout
+        });
+        req.destroy(error);
+    });
 
 }
 
@@ -109,10 +152,10 @@ function parseData(data) {
             heatArea: heatArea,
             heatCtrls: heatCtrls
         }
-        //console.log("HeatArea: %j", domuzData);
         return domuzData;
     } catch(err) {
-        console.log("Could not parse the data: %j", data);
+        logger.error("Could not parse Domuz data", { error: err });
+        return undefined;
     }
 }
 
@@ -134,9 +177,18 @@ function getHeaterMode(data) {
 }
 
 
-amqp.setupConnection();
+module.exports = {
+    parseData,
+    getHeaterMode
+};
 
-startReadout();
-setInterval(startReadout, 5000);
-console.log('Starting Domuz readout');
+if (require.main === module) {
+    amqp.setupConnection();
+
+    startReadout();
+    setInterval(startReadout, 5000);
+    logger.info("Domuz readout process started", {
+        pollIntervalMs: 5000
+    });
+}
 

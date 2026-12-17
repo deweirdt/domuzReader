@@ -42,6 +42,7 @@ RABBIT_MQ_QUEUE=domuz.processor
 
 INFLUX_HOST=localhost
 INFLUX_DB_NAME=domuz
+LOG_LEVEL=info
 ```
 
 The RabbitMQ variables are used as follows:
@@ -53,8 +54,14 @@ The RabbitMQ variables are used as follows:
 | `RABBIT_MQ_HOST` | RabbitMQ host, optionally including its port |
 | `RABBIT_MQ_EXCHANGE` | Durable fanout exchange |
 | `RABBIT_MQ_QUEUE` | Durable queue used by the processor |
+| `LOG_LEVEL` | Logging level: `debug`, `info`, `warn`, or `error` |
 
 The InfluxDB variables configure the database host and database name.
+
+Logs are emitted as JSON lines with a timestamp, level, component, message,
+and contextual fields. Use `LOG_LEVEL=debug` only when investigating a
+specific issue because debug logs include message metadata and more frequent
+operational details.
 
 The injector reads the list of devices from `domuz-lookup.json`. Each entry
 contains the device IP address and a display name:
@@ -90,6 +97,17 @@ then connects to RabbitMQ and starts consuming the configured queue.
 
 For production deployments, run both processes under a service manager such as
 systemd or Docker Compose, and configure restart-on-failure behavior.
+
+## Testing
+
+Run the automated tests with:
+
+```sh
+npm test
+```
+
+The tests cover AMQP acknowledgement and channel recovery, processor validation
+and batched writes, and Domuz XML conversion.
 
 ## Message format
 
@@ -150,13 +168,16 @@ in-process offline queue and retried after the channel is restored.
 The processor uses manual acknowledgements:
 
 - A successfully processed message is acknowledged.
-- A malformed message or failed InfluxDB write is negatively acknowledged and
-  requeued.
+- A malformed message or message with an invalid structure is discarded.
+- A failed InfluxDB write is negatively acknowledged and requeued.
 - A synchronous processing exception is also requeued.
 
 Connection and channel failures trigger retries. The consumer re-registers
 itself after a channel closes, so a RabbitMQ acknowledgement timeout or other
 channel error does not permanently stop consumption.
+
+The processor initializes the configured InfluxDB database with a retry loop.
+It writes all room and controller points from a message in one batched request.
 
 Because the offline publish queue is in memory, it is not preserved when the
 process exits.
