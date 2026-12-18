@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseData, getHeaterMode } = require('../injector');
+const { parseXml, parseData, getHeaterMode } = require('../injector');
 
 function xmlResult() {
     return {
@@ -43,6 +43,31 @@ test('converts a valid Domuz XML result', () => {
 
 test('returns undefined for an invalid Domuz XML result', () => {
     assert.equal(parseData({}), undefined);
+});
+
+test('tolerates malformed XML emitted by Domuz devices', async () => {
+    const malformedXml = [
+        '<devices><device><name>Boven</name></device></devices\u0000>',
+        '<devices><device attr\u0016="x"><name>Boven</name></device></devices>',
+        '<devices><device><name>{<x}</name></device></devices>',
+        '<devices><device><na\u0000me>Boven</na\u0000me></device></devices>',
+        '<devices><device><name>Boven</name><\u0000></device></devices>',
+        '<devices><device><name>Boven</name></other></devices>'
+    ];
+
+    for (const xml of malformedXml) {
+        const result = await new Promise((resolve, reject) => {
+            parseXml(xml, (error, parsed) => {
+                if (error) {
+                    reject(error);
+                } else {
+                    resolve(parsed);
+                }
+            });
+        });
+
+        assert.ok(result);
+    }
 });
 
 test('maps heater modes', () => {

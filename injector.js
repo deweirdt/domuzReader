@@ -9,6 +9,9 @@ const logger = createLogger('injector');
 const http = require('http');
 
 const parser = new xml2js.Parser( {
+    // Domuz firmware occasionally emits malformed XML, so tolerate it
+    // instead of dropping every readout with a strict parser error.
+    strict: false,
     normalizeTags: true,
     normalize: true,
 });
@@ -58,7 +61,7 @@ function readoutDevice(domuzDevice) {
     
         resp.on('end', () => {
             try {
-                parser.parseString(packet, function(err, result) {
+                parseXml(packet, function(err, result) {
                     if(err) {
                         logger.error("Could not parse device XML", {
                             device: domuzDevice.alias,
@@ -109,6 +112,10 @@ function readoutDevice(domuzDevice) {
         req.destroy(error);
     });
 
+}
+
+function parseXml(packet, callback) {
+    parser.parseString(packet, callback);
 }
 
 
@@ -178,6 +185,7 @@ function getHeaterMode(data) {
 
 
 module.exports = {
+    parseXml,
     parseData,
     getHeaterMode
 };

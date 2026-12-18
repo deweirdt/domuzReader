@@ -210,8 +210,9 @@ consumer.
 ### Device data is missing
 
 Verify that each IP in `domuz-lookup.json` is reachable and exposes
-`/data/static.xml`. The injector logs parsing and HTTP errors for failed
-readouts.
+`/data/static.xml`. The injector tolerates malformed XML occasionally emitted
+by Domuz firmware and logs parsing or HTTP errors only when a readout cannot
+be recovered.
 
 ### RabbitMQ reconnects repeatedly
 
