@@ -127,7 +127,7 @@ function parseData(data) {
         for(let heatCtrl of data.devices.device[0].heatctrl) {
             let dummy = {
                 inuse: !!Number(heatCtrl.inuse[0]),
-                heatCtrlNumber: Number(heatCtrl.$.nr),
+                heatCtrlNumber: Number(getAttribute(heatCtrl, 'nr')),
                 heatAreaNr: Number(heatCtrl.heatarea_nr[0]),
                 state: Number(heatCtrl.heatctrl_state[0]),
                 valveState: Number(heatCtrl.actor_percent[0])
@@ -138,7 +138,7 @@ function parseData(data) {
         for(let area of data.devices.device[0].heatarea) {
             let dummy = {
                 name: area.heatarea_name[0],
-                areaNumber: Number(area.$.nr),
+                areaNumber: Number(getAttribute(area, 'nr')),
                 actualTemp: Number(area.t_actual[0]),
                 targetTemp: Number(area.t_target[0]),
                 requestedDayTemp: Number(area.t_heat_day[0]),
@@ -164,6 +164,11 @@ function parseData(data) {
         logger.error("Could not parse Domuz data", { error: err });
         return undefined;
     }
+}
+
+function getAttribute(element, name) {
+    const attributes = element.$;
+    return attributes[name] ?? attributes[name.toUpperCase()];
 }
 
 function getHeaterMode(data) {

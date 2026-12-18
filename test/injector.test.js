@@ -70,6 +70,36 @@ test('tolerates malformed XML emitted by Domuz devices', async () => {
     }
 });
 
+test('maps attributes from tolerant XML parsing', async () => {
+    const xml = [
+        '<devices><device>',
+        '<name>Boven</name>',
+        '<pump_output><pump_isactive>1</pump_isactive></pump_output>',
+        '<heatctrl nr="1"><inuse>1</inuse><heatarea_nr>1</heatarea_nr>',
+        '<heatctrl_state>1</heatctrl_state><actor_percent>16</actor_percent></heatctrl>',
+        '<heatarea nr="1"><heatarea_name>Badkamer</heatarea_name>',
+        '<t_actual>21.9</t_actual><t_target>22</t_target>',
+        '<t_heat_day>22</t_heat_day><t_heat_night>19</t_heat_night>',
+        '<heatarea_state>0</heatarea_state><heatarea_mode>1</heatarea_mode>',
+        '</heatarea>',
+        '</device></devices>'
+    ].join('');
+
+    const parsed = await new Promise((resolve, reject) => {
+        parseXml(xml, (error, result) => {
+            if (error) {
+                reject(error);
+            } else {
+                resolve(result);
+            }
+        });
+    });
+    const result = parseData(parsed);
+
+    assert.equal(result.heatCtrls[0].heatCtrlNumber, 1);
+    assert.equal(result.heatArea[0].areaNumber, 1);
+});
+
 test('maps heater modes', () => {
     assert.equal(getHeaterMode('0'), 'auto');
     assert.equal(getHeaterMode('1'), 'day');
