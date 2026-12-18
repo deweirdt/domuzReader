@@ -45,6 +45,19 @@ test('returns undefined for an invalid Domuz XML result', () => {
     assert.equal(parseData({}), undefined);
 });
 
+test('handles single-element Domuz collections', () => {
+    const result = xmlResult();
+    const device = result.devices.device[0];
+    device.heatctrl = device.heatctrl[0];
+    device.heatarea = device.heatarea[0];
+
+    const parsed = parseData(result);
+
+    assert.equal(parsed.heatCtrls.length, 1);
+    assert.equal(parsed.heatArea.length, 1);
+    assert.equal(parsed.heatArea[0].heatCtrls.length, 1);
+});
+
 test('tolerates malformed XML emitted by Domuz devices', async () => {
     const malformedXml = [
         '<devices><device><name>Boven</name></device></devices\u0000>',

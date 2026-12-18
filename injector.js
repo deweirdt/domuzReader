@@ -124,7 +124,7 @@ function parseData(data) {
     let heatArea = [];
     let heatCtrls = [];
     try {
-        for(let heatCtrl of data.devices.device[0].heatctrl) {
+        for(let heatCtrl of asArray(data.devices.device[0].heatctrl)) {
             let dummy = {
                 inuse: !!Number(heatCtrl.inuse[0]),
                 heatCtrlNumber: Number(getAttribute(heatCtrl, 'nr')),
@@ -135,7 +135,7 @@ function parseData(data) {
             heatCtrls.push(dummy);
         }
         
-        for(let area of data.devices.device[0].heatarea) {
+        for(let area of asArray(data.devices.device[0].heatarea)) {
             let dummy = {
                 name: area.heatarea_name[0],
                 areaNumber: Number(getAttribute(area, 'nr')),
@@ -145,7 +145,8 @@ function parseData(data) {
                 requestedNightTemp: Number(area.t_heat_night[0]),
                 areaState: area.heatarea_state[0],
                 mode: getHeaterMode(area.heatarea_mode[0]),
-                heatCtrls: heatCtrls.filter(x => x.heatAreaNr === Number(area.$.nr))
+                heatCtrls: heatCtrls.filter(x =>
+                    x.heatAreaNr === Number(getAttribute(area, 'nr')))
             }
             heatArea.push(dummy);
         }
@@ -169,6 +170,13 @@ function parseData(data) {
 function getAttribute(element, name) {
     const attributes = element.$;
     return attributes[name] ?? attributes[name.toUpperCase()];
+}
+
+function asArray(value) {
+    if (value === undefined || value === null) {
+        return [];
+    }
+    return Array.isArray(value) ? value : [value];
 }
 
 function getHeaterMode(data) {
