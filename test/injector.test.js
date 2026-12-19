@@ -58,6 +58,24 @@ test('handles single-element Domuz collections', () => {
     assert.equal(parsed.heatArea[0].heatCtrls.length, 1);
 });
 
+test('handles missing optional heat control state', () => {
+    const result = xmlResult();
+    delete result.devices.device[0].heatctrl[0].heatctrl_state;
+
+    const parsed = parseData(result);
+
+    assert.equal(parsed.heatCtrls[0].state, null);
+});
+
+test('skips incomplete heat areas without throwing', () => {
+    const result = xmlResult();
+    delete result.devices.device[0].heatarea[0].t_heat_day;
+
+    const parsed = parseData(result);
+
+    assert.deepEqual(parsed.heatArea, []);
+});
+
 test('tolerates malformed XML emitted by Domuz devices', async () => {
     const malformedXml = [
         '<devices><device><name>Boven</name></device></devices\u0000>',

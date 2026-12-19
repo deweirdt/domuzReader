@@ -124,38 +124,68 @@ function parseData(data) {
     let heatArea = [];
     let heatCtrls = [];
     try {
-        for(let heatCtrl of asArray(data.devices.device[0].heatctrl)) {
+        const device = asArray(data.devices.device)[0];
+        if (!device) {
+            return undefined;
+        }
+
+        for(let heatCtrl of asArray(device.heatctrl)) {
+            const valveState = getNumber(heatCtrl.actor_percent);
+            const heatCtrlNumber = getNumber(getAttribute(heatCtrl, 'nr'));
+            const heatAreaNr = getNumber(heatCtrl.heatarea_nr);
+            if (!Number.isFinite(valveState) ||
+                !Number.isFinite(heatCtrlNumber) ||
+                !Number.isFinite(heatAreaNr)) {
+                continue;
+            }
+
+            const state = getNumber(heatCtrl.heatctrl_state);
             let dummy = {
-                inuse: !!Number(heatCtrl.inuse[0]),
-                heatCtrlNumber: Number(getAttribute(heatCtrl, 'nr')),
-                heatAreaNr: Number(heatCtrl.heatarea_nr[0]),
-                state: Number(heatCtrl.heatctrl_state[0]),
-                valveState: Number(heatCtrl.actor_percent[0])
+                inuse: !!getNumber(heatCtrl.inuse),
+                heatCtrlNumber,
+                heatAreaNr,
+                state: Number.isFinite(state) ? state : null,
+                valveState
             }
             heatCtrls.push(dummy);
         }
         
-        for(let area of asArray(data.devices.device[0].heatarea)) {
+        for(let area of asArray(device.heatarea)) {
+            const areaNumber = getNumber(getAttribute(area, 'nr'));
+            const actualTemp = getNumber(area.t_actual);
+            const targetTemp = getNumber(area.t_target);
+            const requestedDayTemp = getNumber(area.t_heat_day);
+            const requestedNightTemp = getNumber(area.t_heat_night);
+            if (!Number.isFinite(areaNumber) ||
+                !Number.isFinite(actualTemp) ||
+                !Number.isFinite(targetTemp) ||
+                !Number.isFinite(requestedDayTemp) ||
+                !Number.isFinite(requestedNightTemp)) {
+                continue;
+            }
+
             let dummy = {
-                name: area.heatarea_name[0],
-                areaNumber: Number(getAttribute(area, 'nr')),
-                actualTemp: Number(area.t_actual[0]),
-                targetTemp: Number(area.t_target[0]),
-                requestedDayTemp: Number(area.t_heat_day[0]),
-                requestedNightTemp: Number(area.t_heat_night[0]),
-                areaState: area.heatarea_state[0],
-                mode: getHeaterMode(area.heatarea_mode[0]),
+                name: getFirst(area.heatarea_name),
+                areaNumber,
+                actualTemp,
+                targetTemp,
+                requestedDayTemp,
+                requestedNightTemp,
+                areaState: getFirst(area.heatarea_state),
+                mode: getHeaterMode(getFirst(area.heatarea_mode)),
                 heatCtrls: heatCtrls.filter(x =>
-                    x.heatAreaNr === Number(getAttribute(area, 'nr')))
+                    x.heatAreaNr === areaNumber)
             }
             heatArea.push(dummy);
         }
 
         let domuzData = {
             date: new Date(),
-            name: data.devices.device[0].name[0],
+            name: getFirst(device.name),
             pump: {
-                active: !!Number(data.devices.device[0].pump_output[0].pump_isactive[0])
+                active: !!getNumber(
+                    asArray(device.pump_output)[0]?.pump_isactive
+                )
             },
             heatArea: heatArea,
             heatCtrls: heatCtrls
@@ -168,8 +198,20 @@ function parseData(data) {
 }
 
 function getAttribute(element, name) {
-    const attributes = element.$;
+    const attributes = element && element.$;
+    if (!attributes) {
+        return undefined;
+    }
     return attributes[name] ?? attributes[name.toUpperCase()];
+}
+
+function getFirst(value) {
+    return Array.isArray(value) ? value[0] : value;
+}
+
+function getNumber(value) {
+    const first = getFirst(value);
+    return first === undefined || first === null ? undefined : Number(first);
 }
 
 function asArray(value) {
