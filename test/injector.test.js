@@ -1,6 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseXml, parseData, getHeaterMode } = require('../injector');
+const {
+    parseXml,
+    parseData,
+    getHeaterMode,
+    buildXmlDiagnostic
+} = require('../injector');
 
 function xmlResult() {
     return {
@@ -99,6 +104,28 @@ test('tolerates malformed XML emitted by Domuz devices', async () => {
 
         assert.ok(result);
     }
+});
+
+test('uses a fresh XML parser for every response', () => {
+    let callbackCount = 0;
+
+    for (let i = 0; i < 100; i++) {
+        parseXml('<devices/>', () => {
+            callbackCount++;
+        });
+    }
+
+    assert.equal(callbackCount, 100);
+});
+
+test('builds bounded raw XML diagnostics', () => {
+    const rawXml = 'x'.repeat(20 * 1024);
+    const diagnostic = buildXmlDiagnostic(rawXml);
+
+    assert.equal(diagnostic.rawXml.length, 16 * 1024);
+    assert.equal(diagnostic.rawXmlLength, 20 * 1024);
+    assert.equal(diagnostic.rawXmlTruncated, true);
+    assert.match(diagnostic.rawXmlSha256, /^[0-9a-f]{64}$/);
 });
 
 test('maps attributes from tolerant XML parsing', async () => {

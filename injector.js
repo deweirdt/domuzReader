@@ -4,18 +4,20 @@ const xml2js = require('xml2js');
 const domuzDevices = require('./domuz-lookup.json');
 const createLogger = require('./logger');
 const logger = createLogger('injector');
+const crypto = require('crypto');
 
 
 const http = require('http');
 
-const parser = new xml2js.Parser( {
+const parserOptions = {
     // Domuz firmware occasionally emits malformed XML, so tolerate it
     // instead of dropping every readout with a strict parser error.
     strict: false,
     normalizeTags: true,
     normalize: true,
-});
+};
 
+const RAW_XML_LOG_LIMIT = 16 * 1024;
 
 
 function startReadout() {
@@ -65,7 +67,8 @@ function readoutDevice(domuzDevice) {
                     if(err) {
                         logger.error("Could not parse device XML", {
                             device: domuzDevice.alias,
-                            error: err
+                            error: err,
+                            ...buildXmlDiagnostic(packet)
                         });
 
                     } else {
@@ -115,7 +118,20 @@ function readoutDevice(domuzDevice) {
 }
 
 function parseXml(packet, callback) {
-    parser.parseString(packet, callback);
+    xml2js.parseString(packet, parserOptions, callback);
+}
+
+function buildXmlDiagnostic(packet) {
+    const rawXml = String(packet);
+    const rawXmlBuffer = Buffer.from(rawXml);
+    const rawXmlLength = rawXmlBuffer.length;
+
+    return {
+        rawXml: rawXmlBuffer.subarray(0, RAW_XML_LOG_LIMIT).toString('utf8'),
+        rawXmlLength,
+        rawXmlSha256: crypto.createHash('sha256').update(rawXmlBuffer).digest('hex'),
+        rawXmlTruncated: rawXmlLength > RAW_XML_LOG_LIMIT
+    };
 }
 
 
@@ -242,7 +258,8 @@ function getHeaterMode(data) {
 module.exports = {
     parseXml,
     parseData,
-    getHeaterMode
+    getHeaterMode,
+    buildXmlDiagnostic
 };
 
 if (require.main === module) {
