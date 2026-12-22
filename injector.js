@@ -118,7 +118,56 @@ function readoutDevice(domuzDevice) {
 }
 
 function parseXml(packet, callback) {
-    xml2js.parseString(packet, parserOptions, callback);
+    xml2js.parseString(packet, parserOptions, (error, result) => {
+        if (!error) {
+            callback(null, result);
+            return;
+        }
+
+        const recoveredXml = recoverTruncatedXml(packet);
+        if (recoveredXml) {
+            xml2js.parseString(recoveredXml, parserOptions, callback);
+            return;
+        }
+
+        callback(error);
+    });
+}
+
+function recoverTruncatedXml(packet) {
+    const nullIndex = packet.indexOf('\0');
+    if (nullIndex < 0) {
+        return undefined;
+    }
+
+    let xmlPrefix = packet.slice(0, nullIndex);
+    const lastOpen = xmlPrefix.lastIndexOf('<');
+    const lastClose = xmlPrefix.lastIndexOf('>');
+    if (lastOpen > lastClose) {
+        xmlPrefix = xmlPrefix.slice(0, lastOpen);
+    }
+
+    const openTags = [];
+    const tagPattern = /<(\/?)([A-Za-z_][\w:.-]*)([^<>]*)>/g;
+    let match;
+
+    while ((match = tagPattern.exec(xmlPrefix)) !== null) {
+        const [, closingSlash, tagName, attributes] = match;
+        if (closingSlash) {
+            const matchingIndex = openTags.lastIndexOf(tagName);
+            if (matchingIndex >= 0) {
+                openTags.splice(matchingIndex);
+            }
+        } else if (!attributes.trim().endsWith('/')) {
+            openTags.push(tagName);
+        }
+    }
+
+    if (openTags.length === 0) {
+        return undefined;
+    }
+
+    return `${xmlPrefix}${openTags.reverse().map(tag => `</${tag}>`).join('')}`;
 }
 
 function buildXmlDiagnostic(packet) {
@@ -140,7 +189,7 @@ function parseData(data) {
     let heatArea = [];
     let heatCtrls = [];
     try {
-        const device = asArray(data.devices.device)[0];
+        const device = asArray(data?.devices?.device)[0];
         if (!device) {
             return undefined;
         }

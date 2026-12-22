@@ -48,6 +48,7 @@ test('converts a valid Domuz XML result', () => {
 
 test('returns undefined for an invalid Domuz XML result', () => {
     assert.equal(parseData({}), undefined);
+    assert.equal(parseData(null), undefined);
 });
 
 test('handles single-element Domuz collections', () => {
@@ -104,6 +105,27 @@ test('tolerates malformed XML emitted by Domuz devices', async () => {
 
         assert.ok(result);
     }
+});
+
+test('recovers XML truncated before appended binary data', async () => {
+    const xml = [
+        '<devices><device><name>Boven</name>',
+        '<iodevice><ison>1</ison><ISO',
+        '\0'.repeat(100)
+    ].join('');
+
+    const result = await new Promise((resolve, reject) => {
+        parseXml(xml, (error, parsed) => {
+            if (error) {
+                reject(error);
+            } else {
+                resolve(parsed);
+            }
+        });
+    });
+
+    assert.equal(result.devices.device[0].name[0], 'Boven');
+    assert.equal(result.devices.device[0].iodevice[0].ison[0], '1');
 });
 
 test('uses a fresh XML parser for every response', () => {
