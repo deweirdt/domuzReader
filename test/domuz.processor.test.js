@@ -59,6 +59,53 @@ test('writes a message as one batched set of points', async () => {
     assert.equal(writtenPoints[1].fields.state, 0);
 });
 
+test('builds exact points when the pump is off', () => {
+    const processor = createProcessor({}, nano);
+    const message = validMessage();
+    message.pump.active = false;
+    message.heatArea[0].areaState = 0;
+    message.heatCtrls[0].state = 0;
+
+    assert.deepEqual(processor.buildPoints(message), [{
+        measurement: 'roomTemp',
+        tags: {
+            collector: 'Boven',
+            room: 'Badkamer'
+        },
+        fields: {
+            pump: 0,
+            actualTemp: 21.9,
+            targetTemp: 22,
+            requestedDayTemp: 22,
+            requestedNightTemp: 19,
+            areaState: 0,
+            mode: 'day'
+        },
+        timestamp: message.date
+    }, {
+        measurement: 'heatCtrls',
+        tags: {
+            collector: 'Boven',
+            heatCtrlNumber: 1
+        },
+        fields: {
+            state: 0,
+            percentage: 16
+        },
+        timestamp: message.date
+    }]);
+});
+
+test('rejects non-finite numeric fields', () => {
+    const processor = createProcessor({}, nano);
+    const message = validMessage();
+
+    for (const value of [NaN, Infinity, -Infinity]) {
+        message.heatArea[0].actualTemp = value;
+        assert.equal(processor.isValidMessage(message), false);
+    }
+});
+
 test('discards malformed JSON instead of requeuing it', async () => {
     let writeCount = 0;
     const processor = createProcessor({
@@ -84,6 +131,21 @@ test('discards messages with an invalid structure', async () => {
     message.heatArea[0].actualTemp = 'not a number';
 
     const result = await process(processor, JSON.stringify(message));
+
+    assert.deepEqual(result, { processed: false, requeue: false });
+});
+
+test('discards messages when point creation fails', async () => {
+    const processor = createProcessor({}, {
+        fromISOString() {
+            throw new Error('timestamp conversion failed');
+        },
+        toString(value) {
+            return value;
+        }
+    });
+
+    const result = await process(processor, JSON.stringify(validMessage()));
 
     assert.deepEqual(result, { processed: false, requeue: false });
 });

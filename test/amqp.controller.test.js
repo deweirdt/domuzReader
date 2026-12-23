@@ -88,6 +88,39 @@ test('discards permanent processing failures', () => {
     assert.deepEqual(nackArguments, [message, false, false]);
 });
 
+test('requeues processing exceptions', () => {
+    const channel = createChannel();
+    let nackArguments;
+    channel.nack = (...args) => {
+        nackArguments = args;
+    };
+    const controller = loadController(channel);
+
+    controller.setupConnection();
+    controller.consume('test.exchange', 'test.queue', () => {
+        throw new Error('processor crashed');
+    });
+    const message = { content: Buffer.from('{}') };
+    channel.handler(message);
+
+    assert.deepEqual(nackArguments, [message, false, true]);
+});
+
+test('ignores null deliveries', () => {
+    const channel = createChannel();
+    let nackCount = 0;
+    channel.nack = () => {
+        nackCount++;
+    };
+    const controller = loadController(channel);
+
+    controller.setupConnection();
+    controller.consume('test.exchange', 'test.queue', () => {});
+    channel.handler(null);
+
+    assert.equal(nackCount, 0);
+});
+
 test('re-registers the consumer after a channel closes', async () => {
     const firstChannel = createChannel();
     const secondChannel = createChannel();

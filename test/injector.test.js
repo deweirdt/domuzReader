@@ -73,6 +73,29 @@ test('handles missing optional heat control state', () => {
     assert.equal(parsed.heatCtrls[0].state, null);
 });
 
+test('skips malformed heat controls and keeps matching area controls', () => {
+    const result = xmlResult();
+    const device = result.devices.device[0];
+    device.heatctrl.push({
+        $: { nr: '2' },
+        inuse: ['1'],
+        heatarea_nr: ['1'],
+        actor_percent: ['not a number']
+    });
+    device.heatctrl.push({
+        $: { nr: '3' },
+        inuse: ['1'],
+        heatarea_nr: ['99'],
+        actor_percent: ['20']
+    });
+
+    const parsed = parseData(result);
+
+    assert.equal(parsed.heatCtrls.length, 2);
+    assert.deepEqual(parsed.heatArea[0].heatCtrls.map(control =>
+        control.heatCtrlNumber), [1]);
+});
+
 test('skips incomplete heat areas without throwing', () => {
     const result = xmlResult();
     delete result.devices.device[0].heatarea[0].t_heat_day;
@@ -148,6 +171,15 @@ test('builds bounded raw XML diagnostics', () => {
     assert.equal(diagnostic.rawXmlLength, 20 * 1024);
     assert.equal(diagnostic.rawXmlTruncated, true);
     assert.match(diagnostic.rawXmlSha256, /^[0-9a-f]{64}$/);
+});
+
+test('uses UTF-8 byte length for raw XML diagnostics', () => {
+    const rawXml = 'é'.repeat(12 * 1024);
+    const diagnostic = buildXmlDiagnostic(rawXml);
+
+    assert.equal(diagnostic.rawXmlLength, Buffer.byteLength(rawXml));
+    assert.equal(diagnostic.rawXml.length, 8 * 1024);
+    assert.equal(diagnostic.rawXmlTruncated, true);
 });
 
 test('maps attributes from tolerant XML parsing', async () => {
